@@ -1,7 +1,7 @@
 /**
  * Cash available balance for a currency as of the end of a calendar day
- * (inclusive). Mirrors BalanceService cash rules: exclude credit-card charges,
- * include card payments funded from cash/debit, apply exchange legs.
+ * (inclusive). Same rule as the account Balance: only debit and cash accounts
+ * in this currency. Credit-card charges and movements with no account are left out.
  */
 export function cashBalanceAsOf({
   currency,
@@ -13,8 +13,10 @@ export function cashBalanceAsOf({
   cardPayments = [],
   paymentMethods = [],
 }) {
-  const creditIds = new Set(
-    paymentMethods.filter((p) => p.type === 'CreditCard').map((p) => p.id),
+  const wallets = new Map(
+    paymentMethods
+      .filter((p) => p.type !== 'CreditCard' && !p.archived)
+      .map((p) => [p.id, (p.currency || baseCurrency || '').toUpperCase()]),
   )
   const end = new Date(asOfEnd)
   end.setHours(23, 59, 59, 999)
@@ -22,34 +24,35 @@ export function cashBalanceAsOf({
     const d = new Date(iso)
     return !Number.isNaN(d.getTime()) && d <= end
   }
-  const curOf = (c) => (!c || c === '' ? baseCurrency : c)
+  const onAccount = (accountId, movementCurrency) => {
+    if (accountId == null || !wallets.has(accountId)) return false
+    const accountCurrency = wallets.get(accountId)
+    const movement = (!movementCurrency ? baseCurrency : movementCurrency).toUpperCase()
+    return accountCurrency === movement && accountCurrency === currency
+  }
 
   let income = 0
   let expense = 0
   let exchangeNet = 0
 
   for (const i of incomes) {
-    if (!onOrBefore(i.date)) continue
-    if (curOf(i.currency) !== currency) continue
-    if (i.paymentMethodId != null && creditIds.has(i.paymentMethodId)) continue
+    if (!onOrBefore(i.date) || !onAccount(i.paymentMethodId, i.currency)) continue
     income += Number(i.amount) || 0
   }
   for (const e of expenses) {
-    if (!onOrBefore(e.date)) continue
-    if (curOf(e.currency) !== currency) continue
-    if (e.paymentMethodId != null && creditIds.has(e.paymentMethodId)) continue
+    if (!onOrBefore(e.date) || !onAccount(e.paymentMethodId, e.currency)) continue
     expense += Number(e.amount) || 0
   }
   for (const p of cardPayments) {
     if (!onOrBefore(p.date)) continue
-    if (curOf(p.currency) !== currency) continue
-    if (p.sourcePaymentMethodId == null) continue
+    if (p.sourcePaymentMethodId == null || !wallets.has(p.sourcePaymentMethodId)) continue
+    if (wallets.get(p.sourcePaymentMethodId) !== currency) continue
     expense += Number(p.amount) || 0
   }
   for (const x of exchanges) {
     if (!onOrBefore(x.date)) continue
-    if (x.fromCurrency === currency) exchangeNet -= Number(x.fromAmount) || 0
-    if (x.toCurrency === currency) exchangeNet += Number(x.toAmount) || 0
+    if (onAccount(x.fromPaymentMethodId, x.fromCurrency)) exchangeNet -= Number(x.fromAmount) || 0
+    if (onAccount(x.toPaymentMethodId, x.toCurrency)) exchangeNet += Number(x.toAmount) || 0
   }
 
   return income - expense + exchangeNet

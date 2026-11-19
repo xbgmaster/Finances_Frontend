@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useI18n } from '../i18n/I18nContext'
 import { useAuth } from '../auth/AuthContext'
-import { CreditsApi } from '../api/client'
+import { CreditsApi, ProfileApi } from '../api/client'
 import { formatDate } from '../utils/format'
 import LanguageSwitcher from './LanguageSwitcher'
 import CurrencySwitcher from './CurrencySwitcher'
@@ -44,7 +44,7 @@ const POLL_MS = 5 * 60 * 1000
 export default function Layout() {
   const { t } = useI18n()
   const { theme } = useTheme()
-  const { user, isAdmin, canAccess, logout } = useAuth()
+  const { user, isAdmin, canAccess, logout, updateUser } = useAuth()
   const { setCurrency } = useCurrency()
   const navigate = useNavigate()
   const location = useLocation()
@@ -120,6 +120,18 @@ export default function Layout() {
     window.addEventListener('tishe:tour-menu', onTourMenu)
     return () => window.removeEventListener('tishe:tour-menu', onTourMenu)
   }, [])
+
+  // Role and menu permissions can change while the session is open.
+  useEffect(() => {
+    let alive = true
+    ProfileApi.get()
+      .then((p) => {
+        if (!alive || !p) return
+        updateUser({ role: p.role, disabledFeatures: p.disabledFeatures || [] })
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [location.pathname])
 
   const links = [
     { to: '/', label: t.nav.summary, icon: <LayoutDashboard size={18} />, end: true, tour: 'nav-summary' },

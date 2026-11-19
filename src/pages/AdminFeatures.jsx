@@ -124,7 +124,11 @@ export default function AdminFeatures() {
     setChangingRole(true)
     try {
       const updated = await AdminApi.setUserRole(u.id, newRole)
-      setUsers((prev) => prev.map((x) => x.id === u.id ? { ...x, role: updated?.role || newRole, disabledFeatures: [] } : x))
+      setUsers((prev) => prev.map((x) => x.id === u.id ? {
+        ...x,
+        role: updated?.role || newRole,
+        disabledFeatures: updated?.disabledFeatures || [],
+      } : x))
       toast.success(t.features.roleSaved)
     } catch (err) { toast.error(err?.response?.data?.detail || err?.response?.data?.message || t.features.saveError)
     } finally { setChangingRole(false) }
