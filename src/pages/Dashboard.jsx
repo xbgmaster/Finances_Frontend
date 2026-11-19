@@ -274,7 +274,7 @@ export default function Dashboard() {
   }
 
   const moneyText = (n) => (Number.isFinite(n) ? String(Math.round(n * 100) / 100) : '')
-  const rateText = (n) => (Number.isFinite(n) && n > 0 ? String(Math.round(n * 1e6) / 1e6) : '')
+  const rateText = (n) => (Number.isFinite(n) && n > 0 ? (Math.round(n * 100) / 100).toFixed(2) : '')
 
   // Two of the three numbers determine the third.
   // Send + receive → rate. Receive + rate → send. Send + rate → receive.

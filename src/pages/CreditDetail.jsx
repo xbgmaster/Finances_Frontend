@@ -248,30 +248,30 @@ export default function CreditDetail() {
       ) : (
         <div className="list">
           {payments.map((p) => (
-            <div className="list-item" key={p.id}>
+            <div className="list-item credit-payment" key={p.id}>
               <span className="badge-icon" style={{ background: 'rgba(16,185,129,0.15)', color: '#10b981' }}><Banknote size={20} /></span>
               <div className="meta">
-                <div className="title">
-                  {formatMoney(p.amount, cur)}
-                  {p.type === 'PrincipalPrepayment' && (
-                    <span className="pill pill-admin" style={{ marginLeft: 8 }}>
-                      {t.credits.prepaymentBadge}{p.effect ? ` · ${t.credits.prepaymentEffects[p.effect] || p.effect}` : ''}
-                    </span>
-                  )}
-                </div>
+                <div className="title">{formatMoney(p.amount, cur)}</div>
+                {p.type === 'PrincipalPrepayment' && (
+                  <div className="sub">
+                    {t.credits.prepaymentBadge}{p.effect ? ` · ${t.credits.prepaymentEffects[p.effect] || p.effect}` : ''}
+                  </div>
+                )}
                 <div className="sub">
                   {formatDate(p.date)}
                   {p.paymentMethodName ? ` · ${accountLabel(p.paymentMethodName)}` : ''}
                   {p.note ? ` · ${p.note}` : ''}
                 </div>
               </div>
-              <button className="btn secondary" onClick={() => openEdit(p)}>{t.common.edit}</button>
-              <button
-                className="btn danger"
-                onClick={() => setConfirm({ message: t.credits.paymentDeleteConfirm, run: () => removePayment(p) })}
-              >
-                {t.common.delete}
-              </button>
+              <div className="list-item-actions">
+                <button className="btn secondary" onClick={() => openEdit(p)}>{t.common.edit}</button>
+                <button
+                  className="btn danger"
+                  onClick={() => setConfirm({ message: t.credits.paymentDeleteConfirm, run: () => removePayment(p) })}
+                >
+                  {t.common.delete}
+                </button>
+              </div>
             </div>
           ))}
         </div>

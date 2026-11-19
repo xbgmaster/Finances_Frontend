@@ -38,10 +38,26 @@ export default function AdminFeatures() {
 
   useEffect(() => {
     let alive = true
-    AdminApi.users({ page: 1, pageSize: 200 })
-      .then((r) => { if (alive) setUsers(r.items || []) })
-      .catch(() => { if (alive) setUsers([]) })
-      .finally(() => { if (alive) setLoading(false) })
+    ;(async () => {
+      try {
+        const items = []
+        let page = 1
+        let total = Infinity
+        while (items.length < total) {
+          const r = await AdminApi.users({ page, pageSize: 200 })
+          const batch = r.items || []
+          total = r.total ?? batch.length
+          items.push(...batch)
+          if (batch.length === 0) break
+          page += 1
+        }
+        if (alive) setUsers(items)
+      } catch {
+        if (alive) setUsers([])
+      } finally {
+        if (alive) setLoading(false)
+      }
+    })()
     return () => { alive = false }
   }, [])
 
@@ -68,10 +84,22 @@ export default function AdminFeatures() {
       (u.fullName || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))
   }, [nonAdmins, promoteSearch])
 
-  // Open a role: initialise role-level toggles to the role defaults.
+  // Open a role with the permissions last saved for its members, not the factory defaults.
   const openRole = (role) => {
+    const members = users.filter((u) => (u.role || 'User') === role)
+    const counts = new Map()
+    for (const u of members) {
+      const key = [...(u.disabledFeatures || [])].map((s) => String(s).toLowerCase()).sort().join(',')
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    let savedKey = ''
+    let best = -1
+    for (const [key, count] of counts) {
+      if (count > best) { savedKey = key; best = count }
+    }
+    const overrides = savedKey ? savedKey.split(',') : []
     const map = {}
-    for (const f of GATEABLE_FEATURES) map[f.key] = getRoleDefault(f.key, role)
+    for (const f of GATEABLE_FEATURES) map[f.key] = isFeatureVisible(f.key, overrides, role)
     setRoleVisible(map)
     setSelectedRole(role)
     setSearch('')
@@ -212,8 +240,8 @@ export default function AdminFeatures() {
             )}
           </div>
         </div>
-      ) : (
-        /* â”€â”€ Section 1b: Role-level module config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+      ) : null}
+
         <div className="card" style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
             <div>
@@ -255,9 +283,8 @@ export default function AdminFeatures() {
             })}
           </div>
         </div>
-      )}
 
-      {/* â”€â”€ Section 2: Members table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Members */}
       <div className="card">
         <h2 className="section-title" style={{ marginTop: 0 }}>{t.features.membersTitle}</h2>
 

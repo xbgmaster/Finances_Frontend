@@ -46,6 +46,6 @@ export function getRoleDefault(key, role = 'User') {
  */
 export function isFeatureVisible(key, overrides = [], role = 'User') {
   const roleDefault = getRoleDefault(key, role)
-  const inSet = overrides.includes(key)
+  const inSet = overrides.some((k) => String(k).toLowerCase() === key)
   return roleDefault ? !inSet : inSet
 }

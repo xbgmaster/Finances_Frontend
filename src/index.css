@@ -623,17 +623,27 @@ button {
   font-size: 12px;
 }
 
+.stat-card {
+  min-width: 0;
+  overflow: hidden;
+}
 .stat-card .label {
   color: var(--text-muted);
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .stat-card .value {
   font-size: 30px;
   font-weight: 700;
   margin-top: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
 }
 
 .stat-card .value.pos { color: var(--success); }
@@ -743,7 +753,10 @@ html[data-theme="light"] .btn.secondary:disabled {
 }
 .field-row > .field {
   flex: 1 1 0;
+  width: 0;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -763,11 +776,19 @@ html[data-theme="light"] .btn.secondary:disabled {
   min-width: 0;
   max-width: 100%;
 }
-.modal input[type="date"] {
+.modal input[type="date"],
+.field input[type="date"],
+.field input[type="number"] {
   display: block;
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+}
+/* iOS gives date inputs a large intrinsic width and paints them over the next field. */
+.field input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 /* Chips showing balances held in non-base currencies. */
@@ -2410,9 +2431,25 @@ html[data-theme="dark"] .google-signin-btn:hover { filter: brightness(1.06); }
 /* ─── Admin stats: 2-col on mobile ───────────────────────────────────────── */
 @media (max-width: 640px) {
   .grid-4 { grid-template-columns: repeat(2, 1fr) !important; }
+  .grid > * { min-width: 0; }
   .stat-card { padding: 12px 14px !important; }
   .stat-card .label { font-size: 11px !important; }
-  .stat-card .value { font-size: 22px !important; }
+  .stat-card .value { font-size: 16px !important; }
+  .stat-card .hint { overflow-wrap: anywhere; }
+  .credit-payment {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "icon meta" "actions actions";
+    align-items: start;
+  }
+  .credit-payment .badge-icon { grid-area: icon; }
+  .credit-payment .meta { grid-area: meta; }
+  .credit-payment .list-item-actions {
+    grid-area: actions;
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
 }
 
 /* ─── Budget History: narrow Category column ─────────────────────────────── */
