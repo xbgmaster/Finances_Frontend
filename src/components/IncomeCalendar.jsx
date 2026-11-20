@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { TrendingUp, CalendarClock, Clock, Plus, Scissors } from 'lucide-react'
 import Modal from './Modal'
-import { formatMoney } from '../utils/format'
+import { formatMoney, formatDate } from '../utils/format'
+import { cutDatesInMonth, paymentDate, periodStart, cutIsSettled, cutForIncome } from '../utils/paySchedule'
 import { tintVars } from '../utils/color'
 
 const GREEN = '#10b981'
@@ -20,29 +21,25 @@ export default function IncomeCalendar({
 
   const inThisMonth = (d) => d.getFullYear() === year && d.getMonth() + 1 === month
   const daysInMonth = new Date(year, month, 0).getDate()
-  const clampDay = (day) => Math.min(Math.max(1, day), daysInMonth)
 
-  // Pay / pay-cut days of a job that fall in this month, sorted. Handles monthly, twice-a-month
-  // and the date-based frequencies (weekly / every two weeks) anchored to a reference date.
-  const payDaysFor = (s) => {
-    if (s.payFrequency === 'Weekly' || s.payFrequency === 'Biweekly') {
-      if (!s.anchorDate) return []
-      const step = s.payFrequency === 'Weekly' ? 7 : 14
-      const anchor = new Date(`${String(s.anchorDate).slice(0, 10)}T00:00:00`)
-      const out = []
-      for (let d = 1; d <= daysInMonth; d++) {
-        const diff = Math.round((new Date(year, month - 1, d) - anchor) / 86400000)
-        // Include dates before the anchor that still fall on the same N-day cycle
-        // (JS % keeps the dividend sign, so normalize before comparing to 0).
-        const mod = ((diff % step) + step) % step
-        if (mod === 0) out.push(d)
-      }
-      return out
-    }
-    const days = [clampDay(s.dayOfMonth)]
-    if (s.payFrequency === 'SemiMonthly') days.push(clampDay(s.secondDayOfMonth || daysInMonth))
-    return [...new Set(days)].sort((a, b) => a - b)
+  // Cuts whose payment day falls in this month. The money is shown on the payment day,
+  // while the cut itself still defines the period the payment covers.
+  const paymentsInMonth = (job) => {
+    const prev = new Date(year, month - 2, 1)
+    const next = new Date(year, month, 1)
+    const cuts = [
+      ...cutDatesInMonth(job, prev.getFullYear(), prev.getMonth() + 1),
+      ...cutDatesInMonth(job, year, month),
+      ...cutDatesInMonth(job, next.getFullYear(), next.getMonth() + 1),
+    ]
+    return cuts
+      .map((cut) => ({ cut, pay: paymentDate(job, cut) }))
+      .filter(({ pay }) => pay.getFullYear() === year && pay.getMonth() + 1 === month)
   }
+
+  const periodText = (job, cut) => t.payroll.periodCovered
+    .replace('{start}', formatDate(periodStart(job, cut)))
+    .replace('{end}', formatDate(cut))
 
   const hourlyJobs = useMemo(
     () => schedules.filter((s) => s.active && s.payType === 'Hourly'),
@@ -67,16 +64,39 @@ export default function IncomeCalendar({
 
   // How to render an income: if it's attributed to a job, use that job's color and — for hourly
   // jobs — show hours × rate and the job name, so it looks like a shift instead of a plain income.
+  // Hours and pay come from each shift's own rate. A holiday rate must not be
+  // rewritten as hours × the job's usual rate.
   const incomeDisplay = (i) => {
     const job = schedules.find((s) => s.id === i.incomeScheduleId)
-    if (!job) return { color: GREEN, label: i.description || t.calendar.incomeLabel, job: null, hours: null }
+    if (!job) return { color: GREEN, label: i.description || t.calendar.incomeLabel, job: null, hours: null, rate: null, amount: i.amount }
     const color = job.color || TEAL
     const custom = i.description && i.description !== job.name ? i.description : null
-    if (job.payType === 'Hourly' && job.hourlyRate > 0) {
-      const hours = Math.round((i.amount / job.hourlyRate) * 100) / 100
-      return { color, label: custom || `${hours}${t.payroll.hoursShort} ${job.name}`, job, hours }
+    if (job.payType !== 'Hourly') {
+      return { color, label: custom || job.name, job, hours: null, rate: null, amount: i.amount }
     }
-    return { color, label: custom || job.name, job, hours: null }
+    const cut = cutForIncome(job, i)
+    const start = periodStart(job, cut)
+    start.setHours(0, 0, 0, 0)
+    const covered = shifts.filter((s) => {
+      if (s.incomeScheduleId !== job.id) return false
+      const d = new Date(s.date)
+      d.setHours(0, 0, 0, 0)
+      return d >= start && d <= cut
+    })
+    if (covered.length === 0) {
+      return { color, label: custom || job.name, job, hours: null, rate: null, amount: i.amount }
+    }
+    const hours = Math.round(covered.reduce((sum, s) => sum + Number(s.hours), 0) * 100) / 100
+    const amount = Math.round(covered.reduce((sum, s) => sum + Number(s.amount), 0) * 100) / 100
+    const rates = [...new Set(covered.map((s) => Number(s.hourlyRate)))]
+    return {
+      color,
+      label: custom || job.name,
+      job,
+      hours,
+      rate: rates.length === 1 ? rates[0] : null,
+      amount,
+    }
   }
 
   const incByDay = useMemo(() => {
@@ -102,10 +122,15 @@ export default function IncomeCalendar({
   // Fixed jobs pay on each pay day; hourly jobs "cut" on each cut day (totaling shifts in window).
   const fixedByDay = useMemo(() => {
     const map = {}
-    for (const s of fixedJobs) for (const day of payDaysFor(s)) (map[day] ||= []).push(s)
+    for (const s of fixedJobs) {
+      for (const { cut, pay } of paymentsInMonth(s)) {
+        if (cutIsSettled(s, cut, incomes)) continue
+        ;(map[pay.getDate()] ||= []).push({ job: s, cut })
+      }
+    }
     return map
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fixedJobs, daysInMonth, year, month])
+  }, [fixedJobs, incomes, daysInMonth, year, month])
 
   // Unpaid shifts of a job in (startExclusive, endInclusive] by calendar day-of-month (same month only).
   const pendingForWindow = (job, startExclusive, endInclusive) => shifts
@@ -135,27 +160,18 @@ export default function IncomeCalendar({
   const cutByDay = useMemo(() => {
     const map = {}
     for (const job of hourlyJobs) {
-      const days = payDaysFor(job)
-      if (job.payFrequency === 'Weekly' || job.payFrequency === 'Biweekly') {
-        const step = job.payFrequency === 'Weekly' ? 7 : 14
-        for (const day of days) {
-          const cut = new Date(year, month - 1, day)
-          cut.setHours(0, 0, 0, 0)
-          const prev = new Date(cut)
-          prev.setDate(prev.getDate() - step)
-          ;(map[day] ||= []).push({ job, pending: pendingForDateWindow(job, prev, cut) })
-        }
-      } else {
-        let prev = 0
-        for (const day of days) {
-          ;(map[day] ||= []).push({ job, pending: pendingForWindow(job, prev, day) })
-          prev = day
-        }
+      for (const { cut, pay } of paymentsInMonth(job)) {
+        if (cutIsSettled(job, cut, incomes)) continue
+        const prev = periodStart(job, cut)
+        prev.setDate(prev.getDate() - 1)
+        const pending = pendingForDateWindow(job, prev, cut)
+        if (pending <= 0) continue
+        ;(map[pay.getDate()] ||= []).push({ job, cut, pending })
       }
     }
     return map
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hourlyJobs, shifts, daysInMonth, year, month])
+  }, [hourlyJobs, shifts, incomes, daysInMonth, year, month])
 
   const firstDow = new Date(year, month - 1, 1).getDay()
   const today = new Date()
@@ -173,7 +189,7 @@ export default function IncomeCalendar({
   // Hide a job's scheduled pay once it has a real income that day (it was posted/recorded), so the
   // day shows a single entry instead of both the projection and the actual payment.
   const fixedItems = selectedDay
-    ? (fixedByDay[selectedDay] || []).filter((s) => !incItems.some((i) => i.incomeScheduleId === s.id))
+    ? (fixedByDay[selectedDay] || []).filter((s) => !incItems.some((i) => i.incomeScheduleId === s.job.id))
     : []
   const cutItems = selectedDay ? (cutByDay[selectedDay] || []) : []
 
@@ -203,7 +219,7 @@ export default function IncomeCalendar({
                 {(() => {
                   // Hourglass only for a pay/cut that is still unpaid — including past dates
                   // that were never posted. A posted income for that job clears it.
-                  const unpaidFixed = fixed.filter((s) => !incs.some((i) => i.incomeScheduleId === s.id))
+                  const unpaidFixed = fixed.filter((s) => !incs.some((i) => i.incomeScheduleId === s.job.id))
                   const unpaidCuts = cuts.filter((c) =>
                     !incs.some((i) => i.incomeScheduleId === c.job.id) && (c.pending || 0) > 0)
                   return (unpaidFixed.length > 0 || unpaidCuts.length > 0)
@@ -214,7 +230,7 @@ export default function IncomeCalendar({
               {/* Compact dot indicators — same style as expense calendar */}
               {has && (() => {
                 // Hide the scheduled/pending dot when a real income already covers that job on this day.
-                const unpostedFixed = fixed.filter((s) => !incs.some((i) => i.incomeScheduleId === s.id))
+                const unpostedFixed = fixed.filter((s) => !incs.some((i) => i.incomeScheduleId === s.job.id))
                 const showScheduled = unpostedFixed.length > 0
                 const isPayment = incs.length > 0 || cuts.length > 0
                 return (
@@ -252,10 +268,10 @@ export default function IncomeCalendar({
                   </span>
                 ))}
                 {fixed
-                  .filter((s) => !incs.some((i) => i.incomeScheduleId === s.id))
+                  .filter((s) => !incs.some((i) => i.incomeScheduleId === s.job.id))
                   .map((s) => (
-                    <span className="cal-chip sched" key={`s${s.id}`} style={tintVars(GOLD)} title={`${s.name} · ${formatMoney(s.amount, s.currency)}`}>
-                      {s.name} · {t.payroll.payday}
+                    <span className="cal-chip sched" key={`s${s.job.id}`} style={tintVars(GOLD)} title={`${s.job.name} · ${periodText(s.job, s.cut)}`}>
+                      {s.job.name} · {t.payroll.payday}
                     </span>
                   ))}
               </div>
@@ -271,7 +287,9 @@ export default function IncomeCalendar({
         >
           <div className="cal-day-actions">
             <div className="cal-day-totals">
-              {incItems.length > 0 && <strong className="pos">+{formatMoney(sumOf(incItems), currency)}</strong>}
+              {incItems.length > 0 && (
+                <strong className="pos">+{formatMoney(incItems.reduce((s, i) => s + incomeDisplay(i).amount, 0), currency)}</strong>
+              )}
               {shiftItems.length > 0 && (
                 <span className="hint" style={{ color: 'var(--text-muted)' }}>
                   {sumHours(shiftItems)}{t.payroll.hoursShort} · {formatMoney(sumOf(shiftItems), currency)}
@@ -346,16 +364,21 @@ export default function IncomeCalendar({
                     <div className="list-item tinted" key={`inc-${i.id}`} style={tintVars(disp.color)}>
                       <span className="badge-icon">{disp.hours != null ? <Clock size={16} /> : <TrendingUp size={16} />}</span>
                       <div className="meta">
-                        <div className="title">{disp.label}</div>
+                        <div className="title">
+                          {disp.job ? <strong>{periodText(disp.job, cutForIncome(disp.job, i))}</strong> : disp.label}
+                        </div>
                         <div className="sub">
+                          {disp.job ? `${disp.label} · ` : ''}
                           {disp.hours != null
-                            ? `${disp.hours}${t.payroll.hoursShort} × ${formatMoney(disp.job.hourlyRate, i.currency || currency)}`
+                            ? (disp.rate != null
+                              ? `${disp.hours}${t.payroll.hoursShort} × ${formatMoney(disp.rate, i.currency || currency)}`
+                              : `${disp.hours}${t.payroll.hoursShort}`)
                             : (i.paymentMethodName ? accountLabel(i.paymentMethodName) : '')}
                           {i.incomeScheduleId ? ` · ${t.payroll.autoPosted}` : ''}
                         </div>
                       </div>
                       <div className="list-item-end">
-                        <span className="amount pos">+{formatMoney(i.amount, i.currency || currency)}</span>
+                        <span className="amount pos">+{formatMoney(disp.amount, i.currency || currency)}</span>
                         {onEditIncome && (
                           <button className="btn secondary" onClick={() => { setSelectedDay(null); onEditIncome(i) }}>
                             {t.common.edit}
@@ -382,8 +405,8 @@ export default function IncomeCalendar({
                   <div className="list-item tinted" key={`cut-${c.job.id}`} style={tintVars(GOLD)}>
                     <span className="badge-icon"><Scissors size={16} /></span>
                     <div className="meta">
-                      <div className="title">{c.job.name}</div>
-                      <div className="sub">{t.payroll.cutsOnDay.replace('{day}', selectedDay)}</div>
+                      <div className="title"><strong>{periodText(c.job, c.cut)}</strong></div>
+                      <div className="sub">{c.job.name}</div>
                     </div>
                     <div className="list-item-end">
                       <span className="amount pos">+{formatMoney(c.pending, currency)}</span>
@@ -399,27 +422,29 @@ export default function IncomeCalendar({
               <h4 className="cal-sec">{t.payroll.scheduledTitle}</h4>
               <div className="list">
                 {fixedItems.map((s) => {
-                  const overrideAmt = overrideFor(s.id, selectedDay)
-                  const displayAmt = overrideAmt ?? s.amount
+                  const overrideAmt = overrideFor(s.job.id, s.cut.getDate())
+                  const displayAmt = overrideAmt ?? s.job.amount
                   return (
-                    <div className="list-item tinted" key={`sch-${s.id}`} style={tintVars(GOLD)}>
+                    <div className="list-item tinted" key={`sch-${s.job.id}`} style={tintVars(GOLD)}>
                       <span className="badge-icon"><CalendarClock size={16} /></span>
                       <div className="meta">
-                        <div className="title">{s.name} · {t.payroll.payday}</div>
+                        <div className="title"><strong>{periodText(s.job, s.cut)}</strong></div>
                         <div className="sub">
-                          {s.autoPost ? t.payroll.autoBadge : t.payroll.manualBadge}
-                          {s.paymentMethodName ? ` · ${accountLabel(s.paymentMethodName)}` : ''}
+                          {s.job.name}
+                          {' · '}
+                          {s.job.autoPost ? t.payroll.autoBadge : t.payroll.manualBadge}
+                          {s.job.paymentMethodName ? ` · ${accountLabel(s.job.paymentMethodName)}` : ''}
                           {overrideAmt !== null && (
                             <span style={{ color: GOLD, marginLeft: 6 }}>✎ {t.payroll.adjusted}</span>
                           )}
                         </div>
                       </div>
                       <div className="list-item-end">
-                        <span className="amount pos">+{formatMoney(displayAmt, s.currency || currency)}</span>
-                        {onAddPayment && s.active && (
+                        <span className="amount pos">+{formatMoney(displayAmt, s.job.currency || currency)}</span>
+                        {onAddPayment && s.job.active && (
                           <button
                             className="btn secondary"
-                            onClick={() => { const day = selectedDay; setSelectedDay(null); onAddPayment(day, s.id) }}
+                            onClick={() => { const day = selectedDay; setSelectedDay(null); onAddPayment(day, s.job.id) }}
                           >
                             {t.payroll.recordPay}
                           </button>

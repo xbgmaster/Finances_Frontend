@@ -7,6 +7,7 @@ import {
 import StatCard from './StatCard'
 import PageSpinner from './PageSpinner'
 import { formatMoney, formatDate } from '../utils/format'
+import { cutDatesInMonth, paymentDate, periodStart, cutIsSettled } from '../utils/paySchedule'
 import { useI18n } from '../i18n/I18nContext'
 import { useCurrency } from '../currency/CurrencyContext'
 
@@ -96,27 +97,6 @@ export default function PaydayOutlook() {
       ...nextMonthShifts.filter((s) => (s.currency || activeCurrency) === activeCurrency),
     ]
 
-    const payDaysForJob = (job, y, m) => {
-      const dim = new Date(y, m, 0).getDate()
-      if (job.payFrequency === 'Weekly' || job.payFrequency === 'Biweekly') {
-        if (!job.anchorDate) return []
-        const step = job.payFrequency === 'Weekly' ? 7 : 14
-        const anchor = new Date(`${String(job.anchorDate).slice(0, 10)}T00:00:00`)
-        const out = []
-        for (let d = 1; d <= dim; d++) {
-          const diff = Math.round((new Date(y, m - 1, d) - anchor) / 86400000)
-          const mod = ((diff % step) + step) % step
-          if (mod === 0) out.push(new Date(y, m - 1, d))
-        }
-        return out
-      }
-      const days = [Math.min(Math.max(1, job.dayOfMonth || 1), dim)]
-      if (job.payFrequency === 'SemiMonthly') {
-        days.push(Math.min(Math.max(1, job.secondDayOfMonth || dim), dim))
-      }
-      return [...new Set(days)].sort((a, b) => a - b).map((d) => new Date(y, m - 1, d))
-    }
-
     const chargeDaysFor = (sub, y, m) => {
       const dim = new Date(y, m, 0).getDate()
       const days = [Math.min(Math.max(1, sub.dayOfMonth || 1), dim)]
@@ -171,39 +151,35 @@ export default function PaydayOutlook() {
 
     for (const job of activeJobs) {
       for (const { y, m } of monthsToScan) {
-        for (const date of payDaysForJob(job, y, m)) {
-          if (date < startOfToday || date > horizon) continue
+        for (const cut of cutDatesInMonth(job, y, m)) {
+          const pay = paymentDate(job, cut)
+          if (pay < startOfToday || pay > horizon) continue
+          if (cutIsSettled(job, cut, allIncomes)) continue
           let amount = 0
           const parts = []
+          const covered = t.payroll.periodCovered
+            .replace('{start}', formatDate(periodStart(job, cut)))
+            .replace('{end}', formatDate(cut))
           if (job.payType === 'Hourly') {
-            const step = job.payFrequency === 'Weekly' ? 7
-              : job.payFrequency === 'Biweekly' ? 14 : 0
-            let prev = new Date(date)
-            if (step > 0) prev.setDate(prev.getDate() - step)
-            else if (job.payFrequency === 'SemiMonthly') {
-              const days = payDaysForJob(job, y, m).map((d) => d.getDate()).sort((a, b) => a - b)
-              const idx = days.indexOf(date.getDate())
-              prev = idx > 0 ? new Date(y, m - 1, days[idx - 1]) : new Date(y, m - 1, 0)
-            } else {
-              prev = new Date(y, m - 1, 0)
-            }
+            const prev = periodStart(job, cut)
+            prev.setDate(prev.getDate() - 1)
             const pending = allShifts
               .filter((s) => s.incomeScheduleId === job.id && !s.posted)
               .filter((s) => {
                 const d = new Date(s.date)
                 d.setHours(0, 0, 0, 0)
-                return d > prev && d <= date
+                return d > prev && d <= cut
               })
               .reduce((sum, s) => sum + s.amount, 0)
             amount = pending
-            if (pending > 0) parts.push({ name: job.name, amount: pending, kind: 'shifts' })
-          } else if (!incomeAlreadyOn(job.id, date)) {
-            const amt = overrideAmt(job.id, date) ?? job.amount ?? 0
+            if (pending > 0) parts.push({ name: `${job.name} · ${covered}`, amount: pending, kind: 'shifts' })
+          } else if (!incomeAlreadyOn(job.id, pay) && !incomeAlreadyOn(job.id, cut)) {
+            const amt = overrideAmt(job.id, cut) ?? job.amount ?? 0
             amount = amt
-            if (amt > 0) parts.push({ name: job.name, amount: amt, kind: 'fixed' })
+            if (amt > 0) parts.push({ name: `${job.name} · ${covered}`, amount: amt, kind: 'fixed' })
           }
           if (amount > 0 || parts.length > 0) {
-            const day = ensure(date)
+            const day = ensure(pay)
             day.expectedIncome += amount
             day.incomeParts.push(...parts)
           }

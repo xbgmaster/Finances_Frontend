@@ -39,7 +39,7 @@ export default function Payroll() {
   const [error, setError] = useState('')
   const [form, setForm] = useState({
     name: '', payType: 'Fixed', amount: '', hourlyRate: '', currency: '', color: COLOR_PALETTE[0],
-    payFrequency: 'Monthly', dayOfMonth: '', secondDayOfMonth: '', anchorDate: '',
+    payFrequency: 'Monthly', dayOfMonth: '', secondDayOfMonth: '', anchorDate: '', paymentLagBusinessDays: '',
     paymentMethodId: '', autoPost: true, active: true,
   })
 
@@ -146,6 +146,7 @@ export default function Payroll() {
       currency: activeCurrency, color: COLOR_PALETTE[0], payFrequency: 'Monthly',
       dayOfMonth: String(now.getDate()), secondDayOfMonth: '',
       anchorDate: `${year}-${pad(month)}-${pad(now.getDate())}`,
+      paymentLagBusinessDays: '',
       paymentMethodId: bestNonCreditPm(activeCurrency), autoPost: true, active: true,
     })
     setShowModal(true)
@@ -165,6 +166,7 @@ export default function Payroll() {
       dayOfMonth: String(s.dayOfMonth ?? ''),
       secondDayOfMonth: String(s.secondDayOfMonth ?? ''),
       anchorDate: s.anchorDate ? String(s.anchorDate).slice(0, 10) : `${year}-${pad(month)}-${pad(now.getDate())}`,
+      paymentLagBusinessDays: s.paymentLagBusinessDays ? String(s.paymentLagBusinessDays) : '',
       paymentMethodId: s.paymentMethodId ?? '',
       autoPost: !!s.autoPost,
       active: !!s.active,
@@ -207,6 +209,7 @@ export default function Payroll() {
         dayOfMonth: isDateBased ? undefined : day,
         secondDayOfMonth: isSemi ? day2 : undefined,
         anchorDate: isDateBased ? form.anchorDate : undefined,
+        paymentLagBusinessDays: form.paymentLagBusinessDays ? Number(form.paymentLagBusinessDays) : 0,
         paymentMethodId: form.paymentMethodId ? Number(form.paymentMethodId) : undefined,
         autoPost: form.autoPost,
       }
@@ -658,6 +661,18 @@ export default function Payroll() {
                 </div>
               </>
             )}
+            <div className="field">
+              <label>{t.payroll.paymentLag}</label>
+              <input
+                type="number" min="0" max="30"
+                value={form.paymentLagBusinessDays}
+                onChange={(e) => setForm({ ...form, paymentLagBusinessDays: e.target.value })}
+                placeholder="0"
+              />
+              <div className="field-hint" style={{ marginTop: 6, marginBottom: 0 }}>
+                {t.payroll.paymentLagHint}
+              </div>
+            </div>
             <div className="field">
               <label>{t.common.paymentMethod}</label>
               <select
