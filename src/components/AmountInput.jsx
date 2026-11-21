@@ -21,14 +21,17 @@ export default function AmountInput({ value, onChange, currency, ...rest }) {
         setDraft(value === '' || value == null ? '' : formatAmount(value, currency))
       }}
       onChange={(e) => {
-        const raw = e.target.value
+      const raw = e.target.value.replace(/[^0-9.,]/g, '')
+
         setDraft(raw)
-        if (raw.trim() === '') {
-          onChange('')
-          return
-        }
-        const n = parseAmount(raw, currency)
-        if (!Number.isNaN(n)) onChange(String(n))
+
+      if (raw.trim() === '') {
+        onChange('')
+        return
+      }
+
+      const n = parseAmount(raw, currency)
+      if (!Number.isNaN(n)) onChange(String(n))
       }}
       onBlur={() => setFocused(false)}
     />

@@ -76,7 +76,8 @@ export default function ExpenseCalendar({
         })
         const marker = s.lastPostedPeriod || ''
         const chargeKey = `${year}${pad(month)}${pad(day)}`
-        const settled = marker.length === 8 && marker >= chargeKey
+        const skipped = (s.skippedCharges || '').split(',').includes(chargeKey)
+        const settled = skipped || (marker.length === 8 && marker >= chargeKey)
         const now = new Date()
         const chargeDate = new Date(year, month - 1, day)
         const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
