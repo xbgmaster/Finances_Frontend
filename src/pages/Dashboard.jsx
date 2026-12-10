@@ -4,6 +4,7 @@ import { BalanceApi, IncomesApi, ExpensesApi, CategoriesApi, CreditsApi, Exchang
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
 import ExpenseFormModal, { FormFooter } from '../components/ExpenseFormModal'
+import IncomeAmountField from '../components/IncomeAmountField'
 import useUndoDelete from '../hooks/useUndoDelete'
 import PayCardModal from '../components/PayCardModal'
 import AccountOptionGroups from '../components/AccountOptionGroups'
@@ -180,6 +181,7 @@ export default function Dashboard() {
     setEditingIncomeId(m.id)
     setIncomeForm({
       amount: String(m.amount ?? ''),
+      fromShifts: !!m.amountFromShifts,
       description: m.description || '',
       date: m.date ? new Date(m.date).toISOString().slice(0, 10) : '',
       currency: m.currency || activeCurrency,
@@ -1016,24 +1018,7 @@ export default function Dashboard() {
           onClose={() => setModal(null)}
         >
           <form onSubmit={addIncome}>
-            <div className="field-row">
-              <div className="field" style={{ flex: 2 }}>
-                <label>{t.common.amount}</label>
-                <AmountInput
-                  currency={incomeForm.currency || activeCurrency}
-                  autoFocus required
-                  value={incomeForm.amount}
-                  onChange={(v) => setIncomeForm({ ...incomeForm, amount: v })}
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{t.common.currency}</label>
-                <div className="static-field" title={t.dashboard.currencyLensHint}>
-                  {incomeForm.currency || activeCurrency}
-                </div>
-              </div>
-            </div>
+            <IncomeAmountField form={incomeForm} setForm={setIncomeForm} activeCurrency={activeCurrency} />
             <div className="field">
               <label>{t.common.description}</label>
               <input

@@ -4,6 +4,8 @@ import { IncomeSchedulesApi, IncomesApi, PaymentMethodsApi } from '../api/client
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
 import ConfirmDialog from '../components/ConfirmDialog'
+import { FormFooter } from '../components/ExpenseFormModal'
+import useUndoDelete from '../hooks/useUndoDelete'
 import IncomeCalendar from '../components/IncomeCalendar'
 import PageSpinner from '../components/PageSpinner'
 import { useToast } from '../components/Toast'
@@ -21,6 +23,7 @@ export default function Payroll() {
   const { t, accountLabel } = useI18n()
   const { currency: activeCurrency } = useCurrency()
   const toast = useToast()
+  const undoDelete = useUndoDelete()
 
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -47,6 +50,8 @@ export default function Payroll() {
   const [showShift, setShowShift] = useState(false)
   const [savingShift, setSavingShift] = useState(false)
   const [editingShiftId, setEditingShiftId] = useState(null)
+  // The shift being edited was already paid: saving recalculates that paycheck.
+  const [editingShiftPaid, setEditingShiftPaid] = useState(false)
   const [shiftError, setShiftError] = useState('')
   const [shiftForm, setShiftForm] = useState({ incomeScheduleId: '', date: '', hours: '', hourlyRate: '', amount: '', description: '' })
 
@@ -260,6 +265,7 @@ export default function Payroll() {
 
   const openEditShift = (s) => {
     setEditingShiftId(s.id)
+    setEditingShiftPaid(!!s.posted)
     setShiftError('')
     const d = new Date(s.date)
     setShiftForm({
@@ -327,20 +333,16 @@ export default function Payroll() {
     }
   }
 
-  const removeShift = async (s) => {
-    setConfirm({
-      message: t.payroll.deleteShiftConfirm,
-      run: async () => {
-        try {
-          await IncomeSchedulesApi.removeShift(s.id)
-          await refresh()
-          toast.success(t.common.deletedOk)
-        } catch (err) {
-          toast.error(err?.response?.data?.message || t.expenses.deleteError)
-        }
-      },
+  const removeShift = (id) => {
+    setShowShift(false)
+    undoDelete({
+      hide: () => setShifts((l) => l.filter((x) => x.id !== id)),
+      restore: () => refresh(),
+      run: () => IncomeSchedulesApi.removeShift(id),
+      after: () => refresh(),
     })
   }
+
 
   // Edit a posted income straight from the calendar (e.g. wrong amount/date on a payment).
   const openEditIncome = (i) => {
@@ -354,6 +356,7 @@ export default function Payroll() {
     const hours = rate > 0 ? Math.round((i.amount / rate) * 100) / 100 : ''
     setIncomeForm({
       amount: String(i.amount ?? ''),
+      fromShifts: !!i.amountFromShifts,
       hours: hours === '' ? '' : String(hours),
       hourlyRate: rate ? String(rate) : '',
       description: i.description || '',
@@ -368,7 +371,10 @@ export default function Payroll() {
   const submitIncome = async (e) => {
     e.preventDefault()
     // Hourly jobs are entered as hours × rate; fixed jobs as a flat amount.
-    const amount = incomeIsHourly ? incomePreview : parseFloat(incomeForm.amount)
+    // A paycheck made of shifts keeps its amount (the server recalculates it from the shifts).
+    const amount = incomeForm.fromShifts
+      ? parseFloat(incomeForm.amount)
+      : incomeIsHourly ? incomePreview : parseFloat(incomeForm.amount)
     if (!amount || amount <= 0) { setIncomeError(t.expenses.saveError); return }
     setSavingIncome(true)
     setIncomeError('')
@@ -554,7 +560,6 @@ export default function Payroll() {
           occurrenceOverrides={occOverrides}
           onAddPayment={openAddPayment}
           onEditShift={openEditShift}
-          onDeleteShift={removeShift}
           onEditIncome={openEditIncome}
           onDeleteIncome={removeIncome}
         />
@@ -829,11 +834,13 @@ export default function Payroll() {
                 placeholder={t.dashboard.incomePlaceholder}
               />
             </div>}
+            {editingShiftId && editingShiftPaid && (
+              <div className="insight" style={{ marginBottom: 12 }}>{t.payroll.paidShiftHint}</div>
+            )}
             {shiftError && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{shiftError}</div>}
-            <div className="row">
-              <button type="button" className="btn secondary" onClick={() => setShowShift(false)}>{t.common.cancel}</button>
+            <FormFooter onDelete={editingShiftId ? () => removeShift(editingShiftId) : null} onCancel={() => setShowShift(false)}>
               <button type="submit" className="btn income" disabled={savingShift || !selectedShiftJob}>{savingShift ? t.common.saving : t.common.save}</button>
-            </div>
+            </FormFooter>
           </form>
         </Modal>
       )}
@@ -863,7 +870,13 @@ export default function Payroll() {
                 ))}
               </select>
             </div>
-            {incomeIsHourly ? (
+            {incomeForm.fromShifts ? (
+              <div className="field">
+                <label>{t.common.amount}</label>
+                <div className="static-field">{formatMoney(parseFloat(incomeForm.amount) || 0, incomeForm.currency || activeCurrency)}</div>
+                <div className="field-hint" style={{ marginTop: 6, marginBottom: 0 }}>{t.payroll.paycheckFromShiftsHere}</div>
+              </div>
+            ) : incomeIsHourly ? (
               <>
                 <div className="field-row">
                   <div className="field" style={{ flex: 1 }}>
@@ -943,18 +956,9 @@ export default function Payroll() {
               </select>
             </div>
             {incomeError && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{incomeError}</div>}
-            <div className="row">
-              <button
-                type="button"
-                className="btn danger"
-                onClick={() => { setShowIncome(false); removeIncome({ id: editingIncomeId }) }}
-              >
-                {t.common.delete}
-              </button>
-              <div style={{ flex: 1 }} />
-              <button type="button" className="btn secondary" onClick={() => setShowIncome(false)}>{t.common.cancel}</button>
+            <FormFooter onDelete={() => { setShowIncome(false); removeIncome({ id: editingIncomeId }) }} onCancel={() => setShowIncome(false)}>
               <button type="submit" className="btn income" disabled={savingIncome}>{savingIncome ? t.common.saving : t.common.save}</button>
-            </div>
+            </FormFooter>
           </form>
         </Modal>
       )}

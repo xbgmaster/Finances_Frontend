@@ -14,7 +14,7 @@ const TEAL = '#0f5c4d'
 // when there are hourly jobs, lets the user log a shift for that day.
 export default function IncomeCalendar({
   year, month, incomes = [], schedules = [], shifts = [], currency, t, accountLabel,
-  onEditIncome, onAddPayment, onEditShift, onDeleteShift, onDeleteIncome,
+  onEditIncome, onAddPayment, onEditShift, onDeleteIncome,
   occurrenceOverrides = [],
 }) {
   const [selectedDay, setSelectedDay] = useState(null)
@@ -334,14 +334,9 @@ export default function IncomeCalendar({
                     </div>
                     <div className="list-item-end">
                       <span className="amount pos">+{formatMoney(s.amount, s.currency || currency)}</span>
-                      {!s.posted && onEditShift && (
+                      {onEditShift && (
                         <button className="btn secondary" onClick={() => { setSelectedDay(null); onEditShift(s) }}>
                           {t.common.edit}
-                        </button>
-                      )}
-                      {!s.posted && onDeleteShift && (
-                        <button className="btn danger" onClick={() => onDeleteShift(s)}>
-                          {t.common.delete}
                         </button>
                       )}
                     </div>

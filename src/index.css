@@ -3163,3 +3163,5 @@ input:focus, select:focus, textarea:focus {
   cursor: pointer;
 }
 .toast-action:hover { background: var(--primary-soft); }
+
+.shift-paycheck-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -6px 0 16px; font-size: 13px; }

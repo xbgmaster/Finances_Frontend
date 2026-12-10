@@ -4,12 +4,12 @@ import { ExpensesApi, IncomesApi, CategoriesApi, BalanceApi, ExchangesApi, Payme
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
 import ExpenseFormModal, { FormFooter } from '../components/ExpenseFormModal'
+import IncomeAmountField from '../components/IncomeAmountField'
 import useUndoDelete from '../hooks/useUndoDelete'
 import ExpenseCalendar from '../components/ExpenseCalendar'
 import PageSpinner from '../components/PageSpinner'
 import SubscriptionsPanel from '../components/SubscriptionsPanel'
 import AccountOptionGroups from '../components/AccountOptionGroups'
-import AmountInput from '../components/AmountInput'
 import { useToast } from '../components/Toast'
 import { TrendingUp, TrendingDown, Scale, ArrowLeftRight, CalendarDays, Repeat } from 'lucide-react'
 import { formatMoney, formatDate, localDate } from '../utils/format'
@@ -209,6 +209,7 @@ export default function Expenses() {
     setIncomeError('')
     setIncomeForm({
       amount: String(i.amount ?? ''),
+      fromShifts: !!i.amountFromShifts,
       description: i.description || '',
       date: i.date ? new Date(i.date).toISOString().slice(0, 10) : '',
       currency: i.currency || activeCurrency,
@@ -917,24 +918,7 @@ export default function Expenses() {
           onClose={() => setShowIncomeModal(false)}
         >
           <form onSubmit={submitIncome}>
-            <div className="field-row">
-              <div className="field" style={{ flex: 2 }}>
-                <label>{t.common.amount}</label>
-                <AmountInput
-                  currency={incomeForm.currency || activeCurrency}
-                  autoFocus required
-                  value={incomeForm.amount}
-                  onChange={(v) => setIncomeForm({ ...incomeForm, amount: v })}
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{t.common.currency}</label>
-                <div className="static-field" title={t.dashboard.currencyLensHint}>
-                  {incomeForm.currency || activeCurrency}
-                </div>
-              </div>
-            </div>
+            <IncomeAmountField form={incomeForm} setForm={setIncomeForm} activeCurrency={activeCurrency} />
             <div className="field">
               <label>{t.common.description}</label>
               <input
