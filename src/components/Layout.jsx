@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, CreditCard, TrendingDown, Landmark, CalendarDays,
   Sparkles, ShieldCheck, Tag, Settings, LogOut, Briefcase, Users, SlidersHorizontal, ChevronDown,
-  HelpCircle,
+  HelpCircle, Bell, Plus, LayoutGrid, X, TrendingUp, ArrowLeftRight,
 } from 'lucide-react'
 import { useI18n } from '../i18n/I18nContext'
 import { useAuth } from '../auth/AuthContext'
@@ -56,9 +56,8 @@ export default function Layout() {
   const [adminOpen, setAdminOpen] = useState(
     () => location.pathname.startsWith('/admin'),
   )
-  const [userOpen, setUserOpen] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
   const bellRef = useRef(null)
-  const userRef = useRef(null)
 
   const loadAlerts = async () => {
     try {
@@ -94,26 +93,18 @@ export default function Layout() {
     return () => document.removeEventListener('mousedown', onClick)
   }, [bellOpen])
 
-  // Close the user menu when clicking outside it.
-  useEffect(() => {
-    if (!userOpen) return
-    const onClick = (e) => {
-      if (userRef.current && !userRef.current.contains(e.target)) setUserOpen(false)
-    }
-    document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [userOpen])
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => {
     setMenuOpen(false)
+    setQuickOpen(false)
   }, [location.pathname])
 
   // Lock body scroll while the mobile drawer is open.
   useEffect(() => {
-    document.body.style.overflow = menuOpen ? 'hidden' : ''
+    document.body.style.overflow = (menuOpen || quickOpen) ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
-  }, [menuOpen])
+  }, [menuOpen, quickOpen])
 
   useEffect(() => {
     const onTourMenu = (e) => setMenuOpen(!!e.detail?.open)
@@ -133,15 +124,23 @@ export default function Layout() {
     return () => { alive = false }
   }, [location.pathname])
 
-  const links = [
-    { to: '/', label: t.nav.summary, icon: <LayoutDashboard size={18} />, end: true, tour: 'nav-summary' },
-    { to: '/cards', label: t.nav.cards, icon: <CreditCard size={18} />, feature: 'cards', tour: 'nav-cards' },
-    { to: '/expenses', label: t.nav.expenses, icon: <TrendingDown size={18} />, feature: 'expenses', tour: 'nav-expenses' },
-    { to: '/credits', label: t.nav.credits, icon: <Landmark size={18} />, feature: 'credits', tour: 'nav-credits' },
-    { to: '/budget-history', label: t.nav.budgetHistory, icon: <CalendarDays size={18} />, feature: 'budget', tour: 'nav-budget' },
-    { to: '/projections', label: t.nav.projections, icon: <Sparkles size={18} />, feature: 'projections', tour: 'nav-projections' },
-    { to: '/payroll', label: t.nav.payroll, icon: <Briefcase size={18} />, feature: 'payroll', tour: 'nav-payroll' },
-  ].filter((l) => !l.feature || canAccess(l.feature))
+  const allLinks = {
+    summary: { to: '/', label: t.nav.summary, icon: <LayoutDashboard size={18} />, end: true, tour: 'nav-summary' },
+    expenses: { to: '/expenses', label: t.nav.expenses, icon: <TrendingDown size={18} />, feature: 'expenses', tour: 'nav-expenses' },
+    cards: { to: '/cards', label: t.nav.cards, icon: <CreditCard size={18} />, feature: 'cards', tour: 'nav-cards' },
+    budget: { to: '/budget-history', label: t.nav.budgetHistory, icon: <CalendarDays size={18} />, feature: 'budget', tour: 'nav-budget' },
+    projections: { to: '/projections', label: t.nav.projections, icon: <Sparkles size={18} />, feature: 'projections', tour: 'nav-projections' },
+    credits: { to: '/credits', label: t.nav.credits, icon: <Landmark size={18} />, feature: 'credits', tour: 'nav-credits', badge: 'credits' },
+    payroll: { to: '/payroll', label: t.nav.payroll, icon: <Briefcase size={18} />, feature: 'payroll', tour: 'nav-payroll' },
+    categories: { to: '/categories', label: t.nav.categories, icon: <Tag size={18} /> },
+    settings: { to: '/settings', label: t.settings.menuItem, icon: <Settings size={18} /> },
+  }
+  const allowed = (l) => !l.feature || canAccess(l.feature)
+  const navGroups = [
+    { label: t.nav.groupMoney, items: [allLinks.summary, allLinks.expenses, allLinks.cards] },
+    { label: t.nav.groupPlanning, items: [allLinks.budget, allLinks.projections, allLinks.credits, allLinks.payroll] },
+    { label: t.nav.groupSettings, items: [allLinks.categories, allLinks.settings] },
+  ].map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length > 0)
 
   // All admin-only options live together under a collapsible "Administration" group.
   const adminLinks = isAdmin ? [
@@ -157,9 +156,16 @@ export default function Layout() {
   const displayName = user?.fullName || user?.email || ''
   const initial = (displayName || '?').charAt(0).toUpperCase()
 
+  const openQuick = (kind) => {
+    setQuickOpen(false)
+    navigate('/', { state: { quick: kind } })
+  }
+
   const cardAlertCount = alerts?.cardAlertCount ?? 0
   const count = (alerts?.overdueCount ?? 0) + (alerts?.dueSoonCount ?? 0) + cardAlertCount
   const hasOverdue = (alerts?.overdueCount ?? 0) > 0 || (alerts?.cardAlerts ?? []).some((a) => a.alertType === 'OverLimit')
+  const creditBadge = (alerts?.overdueCount ?? 0) + (alerts?.dueSoonCount ?? 0)
+  const creditBadgeOver = (alerts?.overdueCount ?? 0) > 0
   // Reset "seen" whenever the alert count changes so new alerts show again.
   const prevCount = useRef(count)
   useEffect(() => {
@@ -243,19 +249,27 @@ export default function Layout() {
             ✕
           </button>
         </div>
-        <nav className="sidebar-nav">
-          {links.map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              end={l.end}
-              onClick={() => setMenuOpen(false)}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              data-tour={l.tour}
-            >
-              <span className="ic">{l.icon}</span>
-              {l.label}
-            </NavLink>
+        <nav className="sidebar-nav" aria-label={t.nav.menu}>
+          {navGroups.map((g) => (
+            <div className="nav-section" key={g.label}>
+              <span className="nav-section-label">{g.label}</span>
+              {g.items.map((l) => (
+                <NavLink
+                  key={l.to}
+                  to={l.to}
+                  end={l.end}
+                  onClick={() => setMenuOpen(false)}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                  data-tour={l.tour}
+                >
+                  <span className="ic">{l.icon}</span>
+                  <span className="nav-text">{l.label}</span>
+                  {l.badge === 'credits' && creditBadge > 0 && (
+                    <span className={`nav-badge ${creditBadgeOver ? 'over' : ''}`}>{creditBadge}</span>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           ))}
 
           {isAdmin && (
@@ -298,34 +312,17 @@ export default function Layout() {
           >
             <HelpCircle size={16} /> {t.tour.helpTitle}
           </button>
-          <span className="sidebar-footer-label">{t.common.theme}</span>
           <ThemeSwitcher />
-        </div>
-        <div className="sidebar-account">
-          <NavLink
-            to="/categories"
-            onClick={() => setMenuOpen(false)}
-            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-          >
-            <span className="ic"><Tag size={18} /></span>
-            {t.nav.categories}
-          </NavLink>
-          <NavLink
-            to="/settings"
-            onClick={() => setMenuOpen(false)}
-            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-          >
-            <span className="ic"><Settings size={18} /></span>
-            {t.settings.menuItem}
-          </NavLink>
-          <button
-            type="button"
-            className="nav-link nav-link-logout"
-            onClick={onLogout}
-          >
-            <span className="ic"><LogOut size={18} /></span>
-            {t.auth.logout}
-          </button>
+          <div className="sidebar-user">
+            <span className="su-avatar">{initial}</span>
+            <span className="su-info">
+              <span className="su-name">{displayName}</span>
+              {user?.role && <span className="su-role">{user.role}</span>}
+            </span>
+            <button type="button" className="su-logout" onClick={onLogout} aria-label={t.auth.logout} title={t.auth.logout}>
+              <LogOut size={17} />
+            </button>
+          </div>
         </div>
       </aside>
       <main className="content">
@@ -343,7 +340,7 @@ export default function Layout() {
                 onClick={() => { setBellOpen((o) => !o); if (count > 0) setBellSeen(true) }}
                 aria-label={t.notifications.title}
               >
-                🔔
+                <Bell size={18} />
                 {count > 0 && !bellSeen && (
                   <span className={`bell-badge ${hasOverdue ? 'over' : 'soon'}`}>{count}</span>
                 )}
@@ -389,46 +386,6 @@ export default function Layout() {
                 </div>
               )}
             </div>
-            <div className="user-wrap" ref={userRef}>
-              <button
-                className="user-menu"
-                onClick={() => setUserOpen((o) => !o)}
-                aria-haspopup="menu"
-                aria-expanded={userOpen}
-              >
-                <span className="user-avatar">{initial}</span>
-                <span className="user-name">{displayName}</span>
-                <span className="user-caret">▾</span>
-              </button>
-              {userOpen && (
-                <div className="user-dropdown" role="menu">
-                  <div className="user-dd-head">
-                    <span className="user-avatar lg">{initial}</span>
-                    <div className="user-dd-info">
-                      <span className="user-dd-name">{displayName}</span>
-                      {user?.email && <span className="user-dd-email">{user.email}</span>}
-                    </div>
-                  </div>
-                  <button
-                    className="user-dd-item"
-                    role="menuitem"
-                    onClick={() => { setUserOpen(false); navigate('/categories') }}
-                  >
-                    <span className="ic">🏷️</span> {t.nav.categories}
-                  </button>
-                  <button
-                    className="user-dd-item"
-                    role="menuitem"
-                    onClick={() => { setUserOpen(false); navigate('/settings') }}
-                  >
-                    <span className="ic"><Settings size={16} /></span> {t.settings.menuItem}
-                  </button>
-                  <button className="user-dd-item danger" role="menuitem" onClick={onLogout}>
-                    <span className="ic"><LogOut size={16} /></span> {t.auth.logout}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
         <PageErrorBoundary>
@@ -436,6 +393,50 @@ export default function Layout() {
         </PageErrorBoundary>
       </main>
       </div>
+
+      <nav className={`bottom-nav ${menuOpen ? 'under-drawer' : ''}`} aria-label={t.nav.menu}>
+        <NavLink to="/" end className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}>
+          <span className="bn-ic"><LayoutDashboard size={20} /></span>{t.nav.summary}
+        </NavLink>
+        {canAccess('expenses') && (
+          <NavLink to="/expenses" className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}>
+            <span className="bn-ic"><TrendingDown size={20} /></span>{t.nav.expenses}
+          </NavLink>
+        )}
+        <button type="button" className="bn-fab" onClick={() => setQuickOpen(true)} aria-label={t.nav.quickTitle}>
+          <Plus size={26} strokeWidth={2.2} />
+        </button>
+        {canAccess('cards') && (
+          <NavLink to="/cards" className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}>
+            <span className="bn-ic"><CreditCard size={20} /></span>{t.nav.cards}
+          </NavLink>
+        )}
+        <button type="button" className={`bn-item ${menuOpen ? 'active' : ''}`} onClick={() => setMenuOpen(true)}>
+          <span className="bn-ic"><LayoutGrid size={20} /></span>{t.nav.more}
+        </button>
+      </nav>
+
+      {quickOpen && (
+        <>
+          <div className="quick-overlay" onClick={() => setQuickOpen(false)} />
+          <div className="quick-sheet" role="dialog" aria-label={t.nav.quickTitle}>
+            <span className="qs-handle" />
+            <div className="qs-head">
+              <span className="qs-title">{t.nav.quickTitle}</span>
+              <button type="button" className="qs-close" onClick={() => setQuickOpen(false)} aria-label={t.common.close}><X size={18} /></button>
+            </div>
+            <button type="button" className="qs-item" onClick={() => openQuick('expense')}>
+              <span className="qs-ic exp"><TrendingDown size={20} /></span>{t.nav.quickExpense}
+            </button>
+            <button type="button" className="qs-item" onClick={() => openQuick('income')}>
+              <span className="qs-ic inc"><TrendingUp size={20} /></span>{t.nav.quickIncome}
+            </button>
+            <button type="button" className="qs-item" onClick={() => openQuick('exchange')}>
+              <span className="qs-ic exc"><ArrowLeftRight size={20} /></span>{t.nav.quickExchange}
+            </button>
+          </div>
+        </>
+      )}
     </>
   )
 }

@@ -145,6 +145,17 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingEdit, loading, cardPayments, incomes])
 
+  // Quick add from the mobile "+" button (Layout passes { quick } in the route state).
+  useEffect(() => {
+    const quick = location.state?.quick
+    if (!quick || loading) return
+    navigate(location.pathname, { replace: true, state: null })
+    if (quick === 'expense') openExpense()
+    else if (quick === 'income') openIncome()
+    else if (quick === 'exchange') openExchange()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, loading])
+
   // Reset to the first page whenever the search/filters change.
   useEffect(() => {
     setActPage(1)
@@ -698,6 +709,7 @@ export default function Dashboard() {
           value={availableDisplay.value}
           currency={selCur}
           icon={<Wallet size={20} />}
+          variant="hero"
           color="#0f5c4d"
           tone={availableDisplay.value >= 0 ? 'pos' : 'neg'}
           hint={availableDisplay.hint}
