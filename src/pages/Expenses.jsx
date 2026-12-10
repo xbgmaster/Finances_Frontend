@@ -3,8 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { ExpensesApi, IncomesApi, CategoriesApi, BalanceApi, ExchangesApi, PaymentMethodsApi, ExpenseSchedulesApi, assetUrl } from '../api/client'
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
-import ConfirmDialog from '../components/ConfirmDialog'
-import ReceiptInput from '../components/ReceiptInput'
+import ExpenseFormModal, { FormFooter } from '../components/ExpenseFormModal'
+import useUndoDelete from '../hooks/useUndoDelete'
 import ExpenseCalendar from '../components/ExpenseCalendar'
 import PageSpinner from '../components/PageSpinner'
 import SubscriptionsPanel from '../components/SubscriptionsPanel'
@@ -27,6 +27,7 @@ export default function Expenses() {
   const { t, categoryLabel, accountLabel } = useI18n()
   const { currency: activeCurrency, baseCurrency, setCurrency } = useCurrency()
   const toast = useToast()
+  const undoDelete = useUndoDelete()
   const navigate = useNavigate()
   const location = useLocation()
   const [pendingEdit, setPendingEdit] = useState(null)
@@ -55,7 +56,6 @@ export default function Expenses() {
   const [saving, setSaving] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState('')
-  const [confirm, setConfirm] = useState(null)
   const [form, setForm] = useState({
     amount: '', description: '', categoryId: '', date: '', currency: '',
     paymentMethodId: '', receipt: null, existingReceiptUrl: null, removeReceipt: false,
@@ -243,15 +243,16 @@ export default function Expenses() {
     }
   }
 
-  const removeIncome = async (id) => {
-    try {
-      await IncomesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+  const removeIncome = (id) => {
+    setShowIncomeModal(false)
+    undoDelete({
+      hide: () => setAllIncomes((l) => l.filter((x) => x.id !== id)),
+      restore: () => load(true),
+      run: () => IncomesApi.remove(id),
+      after: () => load(true),
+    })
   }
+
 
   const submit = async (e) => {
     e.preventDefault()
@@ -284,25 +285,18 @@ export default function Expenses() {
     }
   }
 
-  const remove = async (id) => {
-    try {
-      await ExpensesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+  const remove = (id) => {
+    setShowModal(false)
+    undoDelete({
+      hide: () => setMonthExpenses((l) => l.filter((x) => x.id !== id)),
+      restore: () => load(true),
+      run: () => ExpensesApi.remove(id),
+      after: () => load(true),
+    })
   }
 
-  const removeExchange = async (id) => {
-    try {
-      await ExchangesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
-  }
+
+
 
   const goCreateCategory = () => {
     setShowModal(false)
@@ -745,10 +739,11 @@ export default function Expenses() {
                       </span>
                       <div className="list-item-actions">
                         <button
-                          className="btn danger"
-                          onClick={() => setConfirm({ message: t.common.confirmDelete, run: () => removeExchange(x.id) })}
+                          className="btn secondary"
+                          title={t.expenses.exchangeEditHint}
+                          onClick={() => navigate('/', { state: { edit: { kind: 'exchange', id: x.id, currency: activeCurrency } } })}
                         >
-                          {t.common.delete}
+                          {t.common.edit}
                         </button>
                       </div>
                     </div>
@@ -803,15 +798,7 @@ export default function Expenses() {
                         {t.expenses.manageInCredits}
                       </button>
                     ) : (
-                      <>
-                        <button className="btn secondary" onClick={() => openEdit(e)}>{t.common.edit}</button>
-                        <button
-                          className="btn danger"
-                          onClick={() => setConfirm({ message: t.common.confirmDelete, run: () => remove(e.id) })}
-                        >
-                          {t.common.delete}
-                        </button>
-                      </>
+                      <button className="btn secondary" onClick={() => openEdit(e)}>{t.common.edit}</button>
                     )}
                   </div>
                 </div>
@@ -887,10 +874,11 @@ export default function Expenses() {
                       </span>
                       <div className="list-item-actions">
                         <button
-                          className="btn danger"
-                          onClick={() => setConfirm({ message: t.common.confirmDelete, run: () => removeExchange(x.id) })}
+                          className="btn secondary"
+                          title={t.expenses.exchangeEditHint}
+                          onClick={() => navigate('/', { state: { edit: { kind: 'exchange', id: x.id, currency: activeCurrency } } })}
                         >
-                          {t.common.delete}
+                          {t.common.edit}
                         </button>
                       </div>
                     </div>
@@ -905,119 +893,22 @@ export default function Expenses() {
       )}
 
       {showModal && (
-        <Modal
-          title={editingId ? t.dashboard.editExpenseTitle : t.dashboard.expenseModalTitle}
+        <ExpenseFormModal
+          editing={!!editingId}
+          form={form}
+          setForm={setForm}
+          categories={pickableCategories}
+          paymentMethods={paymentMethods}
+          pmLabel={pmLabel}
+          activeCurrency={activeCurrency}
+          saving={saving}
+          error={error}
+          descriptionPlaceholder={t.expenses.compraPlaceholder}
+          onSubmit={submit}
           onClose={() => setShowModal(false)}
-        >
-          <form onSubmit={submit}>
-            <div className="field-row">
-              <div className="field" style={{ flex: 2 }}>
-                <label>{t.common.amount}</label>
-                <AmountInput
-                  currency={form.currency || activeCurrency}
-                  autoFocus required
-                  value={form.amount}
-                  onChange={(v) => setForm({ ...form, amount: v })}
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{t.common.currency}</label>
-                <div className="static-field" title={t.dashboard.currencyLensHint}>
-                  {form.currency || activeCurrency}
-                </div>
-              </div>
-            </div>
-            <div className="field">
-              <label>{t.common.category}</label>
-              <select
-                required
-                value={form.categoryId}
-                onChange={(e) => {
-                  if (e.target.value === '__new__') {
-                    goCreateCategory()
-                    return
-                  }
-                  setForm({ ...form, categoryId: e.target.value })
-                }}
-              >
-                <option value="" disabled>{t.common.select}</option>
-                {pickableCategories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c.name)}</option>)}
-                <option value="__new__">{t.common.addNewCategory}</option>
-              </select>
-              {pickableCategories.length === 0 && (
-                <div className="field-hint" style={{ marginTop: 8, marginBottom: 0 }}>
-                  {t.dashboard.noCategories}{' '}
-                  <button type="button" className="link-btn" onClick={goCreateCategory}>
-                    {t.dashboard.createCategoryLink}
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="field">
-              <label>{t.common.paymentMethod}</label>
-              <select
-                required
-                value={form.paymentMethodId}
-                onChange={(e) => setForm({ ...form, paymentMethodId: e.target.value })}
-              >
-                <option value="" disabled>{t.common.select}</option>
-                <AccountOptionGroups
-                  methods={paymentMethods.filter((p) => !p.archived
-                    && (p.currency === form.currency || String(p.id) === String(form.paymentMethodId)))}
-                  accountLabel={accountLabel}
-                  formatOption={pmLabel}
-                  labels={{ Debit: t.cards.sectionDebit, CreditCard: t.cards.sectionCreditCard, Cash: t.cards.sectionCash }}
-                />
-              </select>
-            </div>
-            <div className="field">
-              <label>{t.common.description}</label>
-              <input
-                type="text"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder={t.expenses.compraPlaceholder}
-              />
-            </div>
-            <div className="field">
-              <label>{t.common.date}</label>
-              <input
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>{t.common.receipt}</label>
-              {form.existingReceiptUrl && !form.removeReceipt && !form.receipt ? (
-                <div className="receipt-preview">
-                  <img src={assetUrl(form.existingReceiptUrl)} alt="receipt" />
-                  <button
-                    type="button"
-                    className="btn danger"
-                    onClick={() => setForm({ ...form, removeReceipt: true })}
-                  >
-                    {t.common.remove}
-                  </button>
-                  <div className="field-hint" style={{ marginTop: 8, marginBottom: 0 }}>
-                    {t.common.keepReceiptHint}
-                  </div>
-                </div>
-              ) : (
-                <ReceiptInput
-                  file={form.receipt}
-                  onChange={(f) => setForm({ ...form, receipt: f, removeReceipt: false })}
-                />
-              )}
-            </div>
-            {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{error}</div>}
-            <div className="row">
-              <button type="button" className="btn secondary" onClick={() => setShowModal(false)}>{t.common.cancel}</button>
-              <button type="submit" className="btn expense" disabled={saving}>{saving ? t.common.saving : t.common.save}</button>
-            </div>
-          </form>
-        </Modal>
+          onCreateCategory={goCreateCategory}
+          onDelete={() => remove(editingId)}
+        />
       )}
 
       {showIncomeModal && (
@@ -1080,37 +971,13 @@ export default function Expenses() {
               </select>
             </div>
             {incomeError && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{incomeError}</div>}
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              {editingIncomeId ? (
-                <button
-                  type="button"
-                  className="btn danger"
-                  onClick={() => setConfirm({
-                    message: t.common.confirmDelete,
-                    run: () => { setShowIncomeModal(false); return removeIncome(editingIncomeId) },
-                  })}
-                >
-                  {t.common.delete}
-                </button>
-              ) : <span />}
-              <div className="row" style={{ margin: 0 }}>
-                <button type="button" className="btn secondary" onClick={() => setShowIncomeModal(false)}>{t.common.cancel}</button>
-                <button type="submit" className="btn income" disabled={savingIncome}>{savingIncome ? t.common.saving : t.common.save}</button>
-              </div>
-            </div>
+            <FormFooter onDelete={editingIncomeId ? () => removeIncome(editingIncomeId) : null} onCancel={() => setShowIncomeModal(false)}>
+              <button type="submit" className="btn income" disabled={savingIncome}>{savingIncome ? t.common.saving : t.common.save}</button>
+            </FormFooter>
           </form>
         </Modal>
       )}
 
-      <ConfirmDialog
-        open={!!confirm}
-        message={confirm?.message}
-        onCancel={() => setConfirm(null)}
-        onConfirm={async () => {
-          await confirm.run()
-          setConfirm(null)
-        }}
-      />
     </div>
   )
 }

@@ -3142,3 +3142,24 @@ input:focus, select:focus, textarea:focus {
   .filter-chip { flex: none; }
   .card-tiles .stat-card .hint { display: none; }
 }
+
+/* ----- Edit form footer: Delete on the left, Cancel + Save on the right ----- */
+.form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.form-footer-actions { display: flex; gap: 10px; margin-left: auto; }
+.form-footer .form-delete { min-height: 40px; padding: 9px 14px; border-color: transparent; }
+.form-footer .form-delete:hover { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+@media (max-width: 640px) { .form-footer .form-delete { min-height: 44px; } }
+
+/* ----- Toast action (Undo) ----- */
+.toast-action {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.toast-action:hover { background: var(--primary-soft); }

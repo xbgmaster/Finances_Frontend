@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { PaymentMethodsApi, ExpensesApi, IncomesApi, ExchangesApi } from '../api/client'
 import StatCard from '../components/StatCard'
-import ConfirmDialog from '../components/ConfirmDialog'
 import PayCardModal from '../components/PayCardModal'
 import PageSpinner from '../components/PageSpinner'
 import { CreditCard, Wallet, TrendingDown, ArrowUpRight, Receipt, CheckCircle2, Banknote, TrendingUp, ArrowLeftRight } from 'lucide-react'
@@ -57,7 +56,6 @@ export default function CardDetail() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showPay, setShowPay] = useState(false)
-  const [confirm, setConfirm] = useState(null)
   // Movement filters: direction (all / out / in), date range, text and pages.
   const [dir, setDir] = useState('all')
   const [from, setFrom] = useState('')
@@ -109,10 +107,7 @@ export default function CardDetail() {
     if (silent && scroller) requestAnimationFrame(() => { scroller.scrollTop = scrollTop })
   }
 
-  const removePayment = async (paymentId) => {
-    await PaymentMethodsApi.removePayment(id, paymentId)
-    await load(true)
-  }
+
 
   useEffect(() => {
     load()
@@ -159,7 +154,7 @@ export default function CardDetail() {
       key: `p${p.id}`, kind: 'payment', id: p.id, date: p.date, amount: p.amount, sign: 1,
       title: p.note || t.cards.paymentTitle,
       sub: `${p.sourcePaymentMethodName ? `${t.cards.payFrom}: ${accountLabel(p.sourcePaymentMethodName)}` : t.cards.externalPayment} · ${formatDate(p.date)}`,
-      icon: <Banknote size={20} />, color: '#10b981', currency: p.currency || cur, editable: false, deletable: true,
+      icon: <Banknote size={20} />, color: '#10b981', currency: p.currency || cur, editable: false,
     })))
   }
   if (!isCard) {
@@ -423,12 +418,9 @@ export default function CardDetail() {
                 {mv.kind === 'expense' && mv.creditId && (
                   <button className="btn secondary" onClick={() => editMovement(mv)}>{t.calendar.view}</button>
                 )}
-                {mv.deletable && (
-                  <button
-                    className="btn danger"
-                    onClick={() => setConfirm({ message: t.common.confirmDelete, run: () => removePayment(mv.id) })}
-                  >
-                    {t.common.delete}
+                {mv.kind === 'payment' && (
+                  <button className="btn secondary" onClick={() => navigate('/', { state: { edit: { kind: 'cardpayment', id: mv.id } } })}>
+                    {t.common.edit}
                   </button>
                 )}
               </div>
@@ -459,12 +451,6 @@ export default function CardDetail() {
         />
       )}
 
-      <ConfirmDialog
-        open={!!confirm}
-        message={confirm?.message}
-        onCancel={() => setConfirm(null)}
-        onConfirm={async () => { await confirm.run(); setConfirm(null) }}
-      />
     </div>
   )
 }

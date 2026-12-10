@@ -3,8 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { BalanceApi, IncomesApi, ExpensesApi, CategoriesApi, CreditsApi, ExchangesApi, PaymentMethodsApi, assetUrl } from '../api/client'
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
-import ConfirmDialog from '../components/ConfirmDialog'
-import ReceiptInput from '../components/ReceiptInput'
+import ExpenseFormModal, { FormFooter } from '../components/ExpenseFormModal'
+import useUndoDelete from '../hooks/useUndoDelete'
 import PayCardModal from '../components/PayCardModal'
 import AccountOptionGroups from '../components/AccountOptionGroups'
 import AmountInput from '../components/AmountInput'
@@ -26,6 +26,7 @@ export default function Dashboard() {
   const { t, categoryLabel, accountLabel } = useI18n()
   const { currency: activeCurrency, setCurrency } = useCurrency()
   const toast = useToast()
+  const undoDelete = useUndoDelete()
   const navigate = useNavigate()
   const location = useLocation()
   const [pendingEdit, setPendingEdit] = useState(null)
@@ -50,7 +51,6 @@ export default function Dashboard() {
   const [editingCardPaymentId, setEditingCardPaymentId] = useState(null)
   const [cardPaymentForm, setCardPaymentForm] = useState({ cardId: '', amount: '', date: '', note: '', sourcePaymentMethodId: '' })
   const [expenseError, setExpenseError] = useState('')
-  const [confirm, setConfirm] = useState(null)
   // Recent activity: text search, date range + pagination.
   const [actSearch, setActSearch] = useState('')
   const [actFrom, setActFrom] = useState('')
@@ -141,9 +141,12 @@ export default function Dashboard() {
     } else if (pendingEdit.kind === 'income') {
       const i = incomes.find((x) => String(x.id) === String(pendingEdit.id))
       if (i) { openEditIncome(i); setPendingEdit(null) }
+    } else if (pendingEdit.kind === 'exchange') {
+      const x = exchanges.find((ex) => String(ex.id) === String(pendingEdit.id))
+      if (x) { openEditExchange(x); setPendingEdit(null) }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingEdit, loading, cardPayments, incomes])
+  }, [pendingEdit, loading, cardPayments, incomes, exchanges])
 
   // Quick add from the mobile "+" button (Layout passes { quick } in the route state).
   useEffect(() => {
@@ -347,15 +350,16 @@ export default function Dashboard() {
     }
   }
 
-  const deleteExchange = async (id) => {
-    try {
-      await ExchangesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+  const deleteExchange = (id) => {
+    setModal(null)
+    undoDelete({
+      hide: () => setExchanges((l) => l.filter((x) => x.id !== id)),
+      restore: () => load(true),
+      run: () => ExchangesApi.remove(id),
+      after: () => load(true),
+    })
   }
+
 
   const addIncome = async (e) => {
     e.preventDefault()
@@ -387,15 +391,16 @@ export default function Dashboard() {
     }
   }
 
-  const deleteCardPayment = async (cardId, paymentId) => {
-    try {
-      await PaymentMethodsApi.removePayment(cardId, paymentId)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+  const deleteCardPayment = (cardId, paymentId) => {
+    setModal(null)
+    undoDelete({
+      hide: () => setCardPayments((l) => l.filter((p) => p.id !== paymentId)),
+      restore: () => load(true),
+      run: () => PaymentMethodsApi.removePayment(cardId, paymentId),
+      after: () => load(true),
+    })
   }
+
 
   const openEditCardPayment = (p) => {
     setEditingCardPaymentId(p.id)
@@ -466,25 +471,27 @@ export default function Dashboard() {
     }
   }
 
-  const deleteIncome = async (id) => {
-    try {
-      await IncomesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+  const deleteIncome = (id) => {
+    setModal(null)
+    undoDelete({
+      hide: () => setIncomes((l) => l.filter((x) => x.id !== id)),
+      restore: () => load(true),
+      run: () => IncomesApi.remove(id),
+      after: () => load(true),
+    })
   }
 
-  const deleteExpense = async (id) => {
-    try {
-      await ExpensesApi.remove(id)
-      await load(true)
-      toast.success(t.common.deletedOk)
-    } catch (err) {
-      toast.error(err?.response?.data?.message || t.expenses.deleteError)
-    }
+
+  const deleteExpense = (id) => {
+    setModal(null)
+    undoDelete({
+      hide: () => setExpenses((l) => l.filter((x) => x.id !== id)),
+      restore: () => load(true),
+      run: () => ExpensesApi.remove(id),
+      after: () => load(true),
+    })
   }
+
 
   if (loading) return <PageSpinner />
 
@@ -887,12 +894,6 @@ export default function Dashboard() {
                       >
                         {t.common.edit}
                       </button>
-                      <button
-                        className="btn danger"
-                        onClick={() => setConfirm({ message: t.common.confirmDelete, run: () => deleteExchange(m.id) })}
-                      >
-                        {t.common.delete}
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -920,15 +921,6 @@ export default function Dashboard() {
                         onClick={() => { const p = cardPayments.find((cp) => cp.id === m.id); if (p) openEditCardPayment(p) }}
                       >
                         {t.common.edit}
-                      </button>
-                      <button
-                        className="btn danger"
-                        onClick={() => setConfirm({
-                          message: t.common.confirmDelete,
-                          run: () => deleteCardPayment(m.creditCardId, m.id),
-                        })}
-                      >
-                        {t.common.delete}
                       </button>
                     </div>
                   </div>
@@ -979,25 +971,12 @@ export default function Dashboard() {
                         {t.expenses.manageInCredits}
                       </button>
                     ) : (
-                      <>
-                        <button
-                          className="btn secondary"
-                          onClick={() => (income ? openEditIncome(m) : openEditExpense(m))}
-                        >
-                          {t.common.edit}
-                        </button>
-                        <button
-                          className="btn danger"
-                          onClick={() =>
-                            setConfirm({
-                              message: t.common.confirmDelete,
-                              run: () => (income ? deleteIncome(m.id) : deleteExpense(m.id)),
-                            })
-                          }
-                        >
-                          {t.common.delete}
-                        </button>
-                      </>
+                      <button
+                        className="btn secondary"
+                        onClick={() => (income ? openEditIncome(m) : openEditExpense(m))}
+                      >
+                        {t.common.edit}
+                      </button>
                     )}
                   </div>
                 </div>
@@ -1090,132 +1069,31 @@ export default function Dashboard() {
                 />
               </select>
             </div>
-            <div className="row">
-              <button type="button" className="btn secondary" onClick={() => setModal(null)}>{t.common.cancel}</button>
+            <FormFooter onDelete={editingIncomeId ? () => deleteIncome(editingIncomeId) : null} onCancel={() => setModal(null)}>
               <button type="submit" className="btn income" disabled={saving || !incomeForm.paymentMethodId}>
                 {saving ? t.common.saving : t.common.save}
               </button>
-            </div>
+            </FormFooter>
           </form>
         </Modal>
       )}
 
       {modal === 'expense' && (
-        <Modal
-          title={editingExpenseId ? t.dashboard.editExpenseTitle : t.dashboard.expenseModalTitle}
+        <ExpenseFormModal
+          editing={!!editingExpenseId}
+          form={expenseForm}
+          setForm={setExpenseForm}
+          categories={categories.filter((c) => !c.isSystem)}
+          paymentMethods={paymentMethods}
+          pmLabel={pmLabel}
+          activeCurrency={activeCurrency}
+          saving={saving}
+          error={expenseError}
+          onSubmit={addExpense}
           onClose={() => setModal(null)}
-        >
-          <form onSubmit={addExpense}>
-            <div className="field-row">
-              <div className="field" style={{ flex: 2 }}>
-                <label>{t.common.amount}</label>
-                <AmountInput
-                  currency={expenseForm.currency || activeCurrency}
-                  autoFocus required
-                  value={expenseForm.amount}
-                  onChange={(v) => setExpenseForm({ ...expenseForm, amount: v })}
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{t.common.currency}</label>
-                <div className="static-field" title={t.dashboard.currencyLensHint}>
-                  {expenseForm.currency || activeCurrency}
-                </div>
-              </div>
-            </div>
-            <div className="field">
-              <label>{t.common.category}</label>
-              <select
-                required
-                value={expenseForm.categoryId}
-                onChange={(e) => {
-                  if (e.target.value === '__new__') {
-                    goCreateCategory()
-                    return
-                  }
-                  setExpenseForm({ ...expenseForm, categoryId: e.target.value })
-                }}
-              >
-                <option value="" disabled>{t.common.select}</option>
-                {categories.filter((c) => !c.isSystem).map((c) => <option key={c.id} value={c.id}>{categoryLabel(c.name)}</option>)}
-                <option value="__new__">{t.common.addNewCategory}</option>
-              </select>
-              {categories.filter((c) => !c.isSystem).length === 0 && (
-                <div className="field-hint" style={{ marginTop: 8, marginBottom: 0 }}>
-                  {t.dashboard.noCategories}{' '}
-                  <button type="button" className="link-btn" onClick={goCreateCategory}>
-                    {t.dashboard.createCategoryLink}
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="field">
-              <label>{t.common.paymentMethod}</label>
-              <select
-                required
-                value={expenseForm.paymentMethodId}
-                onChange={(e) => setExpenseForm({ ...expenseForm, paymentMethodId: e.target.value })}
-              >
-                <option value="" disabled>{t.common.select}</option>
-                <AccountOptionGroups
-                  methods={paymentMethods.filter((p) => !p.archived
-                    && (p.currency === expenseForm.currency || String(p.id) === String(expenseForm.paymentMethodId)))}
-                  accountLabel={accountLabel}
-                  formatOption={pmLabel}
-                  labels={{ Debit: t.cards.sectionDebit, CreditCard: t.cards.sectionCreditCard, Cash: t.cards.sectionCash }}
-                />
-              </select>
-            </div>
-            <div className="field">
-              <label>{t.common.description}</label>
-              <input
-                type="text"
-                value={expenseForm.description}
-                onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })}
-                placeholder={t.common.optional}
-              />
-            </div>
-            <div className="field">
-              <label>{t.common.date}</label>
-              <input
-                type="date"
-                value={expenseForm.date}
-                onChange={(e) => setExpenseForm({ ...expenseForm, date: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>{t.common.receipt}</label>
-              {expenseForm.existingReceiptUrl && !expenseForm.removeReceipt && !expenseForm.receipt ? (
-                <div className="receipt-preview">
-                  <img src={assetUrl(expenseForm.existingReceiptUrl)} alt="receipt" />
-                  <button
-                    type="button"
-                    className="btn danger"
-                    onClick={() => setExpenseForm({ ...expenseForm, removeReceipt: true })}
-                  >
-                    {t.common.remove}
-                  </button>
-                  <div className="field-hint" style={{ marginTop: 8, marginBottom: 0 }}>
-                    {t.common.keepReceiptHint}
-                  </div>
-                </div>
-              ) : (
-                <ReceiptInput
-                  file={expenseForm.receipt}
-                  onChange={(f) => setExpenseForm({ ...expenseForm, receipt: f, removeReceipt: false })}
-                />
-              )}
-            </div>
-            {expenseError && (
-              <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{expenseError}</div>
-            )}
-            <div className="row">
-              <button type="button" className="btn secondary" onClick={() => setModal(null)}>{t.common.cancel}</button>
-              <button type="submit" className="btn expense" disabled={saving}>{saving ? t.common.saving : t.common.save}</button>
-            </div>
-          </form>
-        </Modal>
+          onCreateCategory={goCreateCategory}
+          onDelete={() => deleteExpense(editingExpenseId)}
+        />
       )}
 
       {modal === 'exchange' && (
@@ -1357,8 +1235,7 @@ export default function Dashboard() {
                 placeholder={t.common.optional}
               />
             </div>
-            <div className="row">
-              <button type="button" className="btn secondary" onClick={() => setModal(null)}>{t.common.cancel}</button>
+            <FormFooter onDelete={editingExchangeId ? () => deleteExchange(editingExchangeId) : null} onCancel={() => setModal(null)}>
               <button
                 type="submit"
                 className="btn"
@@ -1366,7 +1243,7 @@ export default function Dashboard() {
               >
                 {saving ? t.common.saving : t.dashboard.exchange}
               </button>
-            </div>
+            </FormFooter>
           </form>
         </Modal>
       )}
@@ -1431,10 +1308,12 @@ export default function Dashboard() {
                   placeholder={t.dashboard.incomePlaceholder}
                 />
               </div>
-              <div className="row">
-                <button type="button" className="btn secondary" onClick={() => setModal(null)}>{t.common.cancel}</button>
+              <FormFooter
+                onDelete={editingCardPaymentId ? () => deleteCardPayment(cardPaymentForm.cardId, editingCardPaymentId) : null}
+                onCancel={() => setModal(null)}
+              >
                 <button type="submit" className="btn" disabled={saving}>{saving ? t.common.saving : t.common.save}</button>
-              </div>
+              </FormFooter>
             </form>
           </Modal>
         )
@@ -1449,15 +1328,6 @@ export default function Dashboard() {
         />
       )}
 
-      <ConfirmDialog
-        open={!!confirm}
-        message={confirm?.message}
-        onCancel={() => setConfirm(null)}
-        onConfirm={async () => {
-          await confirm.run()
-          setConfirm(null)
-        }}
-      />
     </div>
   )
 }

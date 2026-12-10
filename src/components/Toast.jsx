@@ -21,7 +21,7 @@ export function ToastProvider({ children }) {
   const push = useCallback((type, message, opts = {}) => {
     if (!message) return null
     const id = ++seq
-    setToasts((list) => [...list, { id, type, message }])
+    setToasts((list) => [...list, { id, type, message, action: opts.action }])
     const duration = opts.duration ?? 4000
     if (duration > 0) setTimeout(() => dismiss(id), duration)
     return id
@@ -44,6 +44,15 @@ export function ToastProvider({ children }) {
             <div key={t.id} className={`toast toast-${t.type}`} role="status">
               <span className="toast-icon"><Icon size={18} /></span>
               <span className="toast-msg">{t.message}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  className="toast-action"
+                  onClick={() => { t.action.onClick?.(); dismiss(t.id) }}
+                >
+                  {t.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 className="toast-close"
