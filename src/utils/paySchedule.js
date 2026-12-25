@@ -70,10 +70,9 @@ export function periodStart(job, cut) {
     start.setDate(start.getDate() - (step - 1))
     return start
   }
-  start.setDate(start.getDate() - 1)
-  const prevMonth = start.getMonth()
-  const prevYear = start.getFullYear()
-  const cuts = cutDatesInMonth(job, prevYear, prevMonth + 1)
+  // The previous cut can be earlier this month (twice a month) or in the month before.
+  const before = new Date(cut.getFullYear(), cut.getMonth() - 1, 1)
+  const cuts = cutDatesInMonth(job, before.getFullYear(), before.getMonth() + 1)
     .filter((d) => d < cut)
   const sameMonth = cutDatesInMonth(job, cut.getFullYear(), cut.getMonth() + 1)
     .filter((d) => d < cut)

@@ -198,7 +198,7 @@ export default function Credits() {
         <button className="btn" data-tour="credits-add" onClick={openCreate}>{t.credits.newCredit}</button>
       </div>
 
-      {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 16 }}>{error}</div>}
+      {error && !showCreate && !payFor && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 16 }}>{error}</div>}
 
       {debtEntries.length > 0 && (
         <div className="currency-totals">
@@ -315,6 +315,7 @@ export default function Credits() {
       {showCreate && (
         <Modal title={editingId ? t.credits.editTitle : t.credits.createTitle} onClose={() => setShowCreate(false)}>
           <form onSubmit={submitForm}>
+            {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{error}</div>}
             <div className="field">
               <label>{t.credits.name}</label>
               <input
@@ -494,6 +495,7 @@ export default function Credits() {
       {payFor && (
         <Modal title={`${t.credits.registerPayment} · ${payFor.name}`} onClose={() => setPayFor(null)}>
           <form onSubmit={submitPayment}>
+            {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{error}</div>}
             <div className="field">
               <label>{t.credits.paymentType}</label>
               <select value={payment.type} onChange={(e) => setPayment({ ...payment, type: e.target.value })}>

@@ -15,6 +15,8 @@ export const TOKEN_KEY = 'finances.token'
 export const USER_KEY = 'finances.user'
 export const REFRESH_KEY = 'finances.refresh'
 export const EXP_KEY = 'finances.expiresAt'
+// Last user interaction in ANY tab: idle sign-out must look at all tabs, not just this one.
+export const ACTIVITY_KEY = 'finances.lastActivity'
 
 // ---- Session storage helpers (single source of truth in localStorage) ----
 
@@ -38,6 +40,7 @@ export const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
   localStorage.removeItem(REFRESH_KEY)
+  localStorage.removeItem(ACTIVITY_KEY)
   localStorage.removeItem(EXP_KEY)
 }
 
@@ -68,6 +71,16 @@ export const refreshAccessToken = () => {
         saveSession(r.data)
         window.dispatchEvent(new Event('finances:refreshed'))
         return r.data
+      })
+      .catch((err) => {
+        // Another tab refreshed first and stored a newer session: use it instead of signing out.
+        const current = getStoredRefreshToken()
+        const token = localStorage.getItem(TOKEN_KEY)
+        if (current && current !== rt && token) {
+          window.dispatchEvent(new Event('finances:refreshed'))
+          return { token, refreshToken: current }
+        }
+        throw err
       })
       .finally(() => { refreshPromise = null })
   }
@@ -108,6 +121,12 @@ api.interceptors.response.use(
       redirectToLogin()
     }
     decRequests()
+    // The API answers errors as ProblemDetails ({ detail } or { errors }); screens read `message`.
+    const data = error?.response?.data
+    if (data && typeof data === 'object' && !data.message) {
+      const firstFieldError = data.errors && Object.values(data.errors).flat()[0]
+      data.message = data.detail || firstFieldError || undefined
+    }
     return Promise.reject(error)
   },
 )

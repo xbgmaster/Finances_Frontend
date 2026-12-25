@@ -31,6 +31,7 @@ export default function Login() {
     } catch (err) {
       if (!err?.response) setError(t.auth.networkError)
       else if (err.response.status === 400) setError(t.auth.invalidCredentials)
+      else if (err.response.status === 409) setError(t.auth.tooManyAttempts)
       else setError(t.auth.genericError)
     } finally {
       setLoading(false)

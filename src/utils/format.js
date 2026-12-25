@@ -69,9 +69,16 @@ export const localDate = () => {
   return `${d.getFullYear()}-${mm}-${dd}`
 }
 
-export const formatDate = (iso) =>
-  new Date(iso).toLocaleDateString(currentLocale, {
+// A bare date (or one at midnight UTC, which is how the API sends due dates) is a
+// calendar day: read it as that day locally so it doesn't show a day early west of UTC.
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z?)?$/
+
+export const formatDate = (iso) => {
+  const m = typeof iso === 'string' && iso.match(CALENDAR_DAY)
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(iso)
+  return d.toLocaleDateString(currentLocale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   })
+}

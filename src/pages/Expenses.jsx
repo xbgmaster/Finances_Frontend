@@ -728,8 +728,8 @@ export default function Expenses() {
                       <div className="title">{t.dashboard.exchange}</div>
                       <div className="sub">
                         {out
-                          ? `${t.dashboard.toLabel} ${formatMoney(otherAmount, otherCurrency)}`
-                          : `${t.dashboard.fromLabel} ${formatMoney(otherAmount, otherCurrency)}`}
+                          ? `${t.dashboard.toLabel} ${formatMoney(otherAmount, otherCurrency)} ${otherCurrency}`
+                          : `${t.dashboard.fromLabel} ${formatMoney(otherAmount, otherCurrency)} ${otherCurrency}`}
                         {accountName ? ` · ${accountLabel(accountName)}` : ''}
                         {' · '}{formatDate(x.date)}
                       </div>
@@ -863,8 +863,8 @@ export default function Expenses() {
                       <div className="title">{t.dashboard.exchange}</div>
                       <div className="sub">
                         {out
-                          ? `${t.dashboard.toLabel} ${formatMoney(otherAmount, otherCurrency)}`
-                          : `${t.dashboard.fromLabel} ${formatMoney(otherAmount, otherCurrency)}`}
+                          ? `${t.dashboard.toLabel} ${formatMoney(otherAmount, otherCurrency)} ${otherCurrency}`
+                          : `${t.dashboard.fromLabel} ${formatMoney(otherAmount, otherCurrency)} ${otherCurrency}`}
                         {accountName ? ` · ${accountName}` : ''}
                         {' · '}{formatDate(x.date)}
                       </div>

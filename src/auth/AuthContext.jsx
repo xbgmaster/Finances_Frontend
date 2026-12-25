@@ -8,6 +8,7 @@ import {
   refreshAccessToken,
   getStoredRefreshToken,
   getAccessExpiry,
+  ACTIVITY_KEY,
 } from '../api/client'
 import { setBaseCurrency } from '../utils/format'
 import { isFeatureVisible } from '../features/registry'
@@ -20,6 +21,13 @@ const CHECK_EVERY_MS = 30 * 1000
 const REFRESH_BEFORE_MS = 3 * 60 * 1000
 
 const AuthContext = createContext(null)
+
+// Activity is shared through localStorage so a tab left in the background does not
+// sign out the tab the user is working in (both use the same session).
+const readSharedActivity = () => Number(localStorage.getItem(ACTIVITY_KEY)) || 0
+const writeSharedActivity = (ms) => {
+  try { localStorage.setItem(ACTIVITY_KEY, String(ms)) } catch { /* storage full or blocked */ }
+}
 
 const readUser = () => {
   try {
@@ -43,6 +51,7 @@ export function AuthProvider({ children }) {
   const persist = (result) => {
     saveSession(result)
     lastActivityRef.current = Date.now()
+    writeSharedActivity(lastActivityRef.current)
     setToken(result.token)
     setUser(result.user)
     localStorage.removeItem('finances.currency')
@@ -85,15 +94,23 @@ export function AuthProvider({ children }) {
     // The login screen can sit open longer than the idle limit. Starting the
     // session counts as activity, otherwise the first check signs the user out.
     lastActivityRef.current = Date.now()
+    writeSharedActivity(lastActivityRef.current)
 
-    const markActive = () => { lastActivityRef.current = Date.now() }
+    let lastShared = 0
+    const markActive = () => {
+      const now = Date.now()
+      lastActivityRef.current = now
+      // Throttled: mousemove fires constantly.
+      if (now - lastShared > 5000) { lastShared = now; writeSharedActivity(now) }
+    }
     // Capture so clicks inside a modal (which stop bubbling) still count.
     const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click']
     events.forEach((e) => window.addEventListener(e, markActive, { passive: true, capture: true }))
 
     const tick = async () => {
       // 1) Inactive for too long -> sign out and let the route guard send to /login.
-      if (Date.now() - lastActivityRef.current >= INACTIVITY_MS) {
+      const lastActivity = Math.max(lastActivityRef.current, readSharedActivity())
+      if (Date.now() - lastActivity >= INACTIVITY_MS) {
         logout()
         return
       }
@@ -117,12 +134,21 @@ export function AuthProvider({ children }) {
     const onRefreshed = () => { setToken(localStorage.getItem(TOKEN_KEY)); setUser(readUser()) }
     window.addEventListener('finances:logout', onLogout)
     window.addEventListener('finances:refreshed', onRefreshed)
+    // Another tab signed out or got a new session: follow it here.
+    const onStorage = (e) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return
+      const next = localStorage.getItem(TOKEN_KEY)
+      if (!next) onLogout()
+      else onRefreshed()
+    }
+    window.addEventListener('storage', onStorage)
 
     return () => {
       events.forEach((e) => window.removeEventListener(e, markActive, { capture: true }))
       clearInterval(intervalId)
       window.removeEventListener('finances:logout', onLogout)
       window.removeEventListener('finances:refreshed', onRefreshed)
+      window.removeEventListener('storage', onStorage)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])

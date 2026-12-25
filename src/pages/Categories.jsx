@@ -114,7 +114,7 @@ export default function Categories() {
         <button className="btn" onClick={openCreate}>{t.categories.newCategory}</button>
       </div>
 
-      {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 16 }}>{error}</div>}
+      {error && !showModal && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 16 }}>{error}</div>}
 
       <div className="grid grid-3">
         {categories.map((c) => (
@@ -178,6 +178,7 @@ export default function Categories() {
       {showModal && (
         <Modal title={editing ? t.categories.editTitle : t.categories.newTitle} onClose={() => setShowModal(false)}>
           <form onSubmit={submit}>
+            {error && <div className="insight" style={{ borderColor: 'var(--danger)', marginBottom: 12 }}>{error}</div>}
             <div className="field">
               <label>{t.categories.name}</label>
               <input
